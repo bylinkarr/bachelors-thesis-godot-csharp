@@ -1,0 +1,9 @@
+* text=auto
+*.cs text eol=crlf
+*.tscn text eol=lf
+*.tres text eol=lf
+*.md text eol=lf
+*.eps binary
+*.ttf binary
+*.otf binary
+*.png binary

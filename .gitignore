@@ -1,0 +1,16 @@
+.import/
+.mono/
+.godot/
+.vs/
+.vscode/
+**/bin/
+**/obj/
+*.user
+*.log
+*.pck
+*.exe
+*.dll
+exports/
+artifacts/
+config.local.cfg
+server/*.local.conf

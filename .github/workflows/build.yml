@@ -1,0 +1,61 @@
+name: Build and tests
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Download Godot Mono API
+        shell: pwsh
+        run: |
+          Invoke-WebRequest 'https://github.com/godotengine/godot/releases/download/3.5.3-stable/Godot_v3.5.3-stable_mono_win64.zip' -OutFile "$env:RUNNER_TEMP/godot.zip"
+          Expand-Archive "$env:RUNNER_TEMP/godot.zip" "$env:RUNNER_TEMP/godot"
+          $engine = Get-ChildItem "$env:RUNNER_TEMP/godot" -Recurse -Filter 'Godot_v3.5.3-stable_mono_win64.exe' | Select-Object -First 1
+          ./tools/build.ps1 -GodotPath $engine.FullName
+      - name: Model tests
+        run: dotnet run --project tests/Unit/Unit.csproj --configuration Release
+      - name: Scene resource references
+        shell: pwsh
+        run: ./tools/check-resources.ps1
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_ci_password
+          POSTGRES_DB: learning_quest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGDATABASE: learning_quest
+      PGPASSWORD: local_ci_password
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize sample database
+        run: psql -v ON_ERROR_STOP=1 --single-transaction -f database/schema.sql -f database/sample-data.sql -f database/api-role.sql
+      - name: Start local PostgREST
+        run: |
+          curl --fail --location --retry 3 'https://github.com/PostgREST/postgrest/releases/download/v12.0.2/postgrest-v12.0.2-linux-static-x64.tar.xz' -o "$RUNNER_TEMP/postgrest.tar.xz"
+          tar -xJf "$RUNNER_TEMP/postgrest.tar.xz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/postgrest" server/postgrest.conf > "$RUNNER_TEMP/postgrest.log" 2>&1 &
+          for attempt in {1..30}; do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:3000/; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/postgrest.log"
+          exit 1
+      - name: API and persistence checks
+        shell: pwsh
+        run: ./tools/check-api.ps1 -ApiUrl http://127.0.0.1:3000/ -SampleDatabase
